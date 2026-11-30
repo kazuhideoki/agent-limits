@@ -1,5 +1,6 @@
 from datetime import datetime
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,31 @@ import limits_dashboard as dashboard
 
 
 class DashboardTests(unittest.TestCase):
+  def test_agy_snapshot_distinguishes_available_exhausted_and_disabled_quotas(self):
+    output = ("Gemini Models\tFive Hour Limit Remaining\t31%\t2099-01-01T00:00:00Z\n"
+              "Claude and GPT models\tWeekly Limit Remaining\t0%\t2099-01-01T00:00:00Z\n"
+              "Claude and GPT models\tFive Hour Limit Remaining\tdisabled\t\n"
+              "Gemini Models\tWeekly Limit Remaining\tdisabled\t\n")
+    with TemporaryDirectory() as directory, patch.object(
+        subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)):
+      target = Path(directory) / "snapshot.html"
+      self.assertEqual(agent_limits.main(["agy", "--html", str(target)]), 0)
+      html = target.read_text()
+      self.assertIn("31<span>%", html)
+      self.assertIn("0<span>%</span></strong> <span>上限到達</span>", html)
+      self.assertIn("01/01 09:00 リセット", html)
+      self.assertIn(">週間枠が上限到達</strong>", html)
+      self.assertIn(">無効</strong>", html)
+      self.assertNotIn("取得失敗", html)
+      self.assertNotIn("リセット時刻不明", html)
+
+  def test_agy_fetch_failure_is_not_exhaustion(self):
+    with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+      part, status = dashboard.collect_part("agy", agent_limits.read_claude, agent_limits.read_agy)
+    self.assertEqual(status, 1)
+    self.assertIn("取得失敗", part["rows"])
+    self.assertNotIn("上限到達", part["rows"])
+
   def test_agy_group_and_unscheduled_reset(self):
     record = {"window": "Five Hour Limit Remaining", "group": "<group>",
               "remaining_percent": 0, "reset_at": "1970-01-01T00:00:00Z"}
