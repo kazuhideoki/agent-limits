@@ -338,6 +338,18 @@ def first_present(record: dict[str, Any], keys: tuple[str, ...]) -> Any:
 
 
 def normalize_usage_record(record: dict[str, Any]) -> dict[str, str]:
+  if record.get("disabled") is True:
+    label = record.get("disabled_label", "無効")
+    return {
+      "limit": usage_name(record),
+      "remaining": label,
+      "remaining_bar": label,
+      "used": "—",
+      "reset": "—",
+      "status": "disabled",
+      "window_remaining": "—",
+      "window_remaining_bar": "—",
+    }
   remaining = usage_remaining(record)
   reset_value = first_present(
     record,
@@ -354,10 +366,13 @@ def normalize_usage_record(record: dict[str, Any]) -> dict[str, str]:
   )
   window_seconds = first_number(record, ("window_seconds", "windowSeconds", "limit_window_seconds", "limitWindowSeconds"))
   window_remaining = window_remaining_percent(reset_value, window_seconds)
+  remaining_bar = percent_bar(percent_number_from_display(remaining))
+  if record.get("quota_exhausted") is True:
+    remaining_bar += " · 上限到達"
   return {
     "limit": usage_name(record),
     "remaining": remaining,
-    "remaining_bar": percent_bar(percent_number_from_display(remaining)),
+    "remaining_bar": remaining_bar,
     "used": usage_used(record),
     "reset": display_datetime_value(reset_value),
     "status": display_value(first_present(record, ("status", "state"))),

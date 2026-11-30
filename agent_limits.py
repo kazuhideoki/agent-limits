@@ -144,12 +144,29 @@ def read_agy():
     if len(fields) != 4:
       raise ValueError("agy /usage の出力形式を読み取れません。")
     group, window, percent, reset = fields
-    if not percent.endswith("%") or not number(ui.number_from_value(percent[:-1]), 100):
-      raise ValueError("agy /usage の残量を読み取れません。")
     title = window if window.startswith(group + " ") else f"{group} · {window}"
-    records.append({"title": title, "group": group, "window": window, "remaining_percent": percent[:-1], "reset_at": reset})
+    record = {"title": title, "group": group, "window": window}
+    if percent == "disabled":
+      record["disabled"] = True
+    else:
+      remaining = percent.removesuffix("%")
+      value = ui.number_from_value(remaining)
+      if not percent.endswith("%") or not number(value, 100):
+        raise ValueError("agy /usage の残量を読み取れません。")
+      record.update(remaining_percent=remaining, reset_at=reset)
+      if value == 0:
+        record["quota_exhausted"] = True
+    records.append(record)
   if not records:
     raise ValueError("agy /usage から利用枠が返りませんでした。")
+  exhausted_weekly_groups = {
+    record["group"] for record in records
+    if record["window"].endswith("Weekly Limit Remaining") and record.get("quota_exhausted")
+  }
+  for record in records:
+    if (record.get("disabled") and record["window"].endswith("Five Hour Limit Remaining")
+        and record["group"] in exhausted_weekly_groups):
+      record["disabled_label"] = "週間枠が上限到達"
   return records
 
 

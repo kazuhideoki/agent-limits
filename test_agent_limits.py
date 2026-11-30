@@ -27,15 +27,20 @@ class ProviderTests(unittest.TestCase):
       self.assertNotIn("週間利用上限", out.getvalue())
 
   def test_agy_and_gemini_alias_read_usage(self):
-    output = "Gemini Models\tWeekly Limit Remaining\t0%\t2026-11-30T04:45:19Z\n"
+    output = ("Claude and GPT models\tFive Hour Limit Remaining\tdisabled\t\n"
+              "Gemini Models\tFive Hour Limit Remaining\tdisabled\t\n"
+              "Claude and GPT models\tWeekly Limit Remaining\t0%\t2026-11-30T04:45:19Z\n"
+              "Gemini Models\tWeekly Limit Remaining\t31%\t2026-11-30T04:45:19Z\n")
     for name in ("agy", "gemini"):
       with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)) as run, \
           contextlib.redirect_stdout(io.StringIO()) as out:
         self.assertEqual(limits.main([name]), 0)
         self.assertEqual(run.call_args.args[0][-2:], ["-p", "/usage"])
         self.assertEqual(run.call_args.kwargs["cwd"], gettempdir())
-        self.assertIn("Gemini Models · Weekly Limit Remaining", out.getvalue())
+        self.assertIn("Claude and GPT models · Weekly Limit Remaining", out.getvalue())
         self.assertIn("0%", out.getvalue())
+        self.assertRegex(out.getvalue(), "Claude and GPT models · Five Hour Limit Remaining[^\n]*週間枠が上限到達")
+        self.assertRegex(out.getvalue(), "Gemini Models · Five Hour Limit Remaining[^\n]*無効")
 
   def test_overview_continues_after_provider_error(self):
     with patch.object(limits.ui, "show_codex", side_effect=SystemExit("offline")), \

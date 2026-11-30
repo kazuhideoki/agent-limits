@@ -43,6 +43,10 @@ def period_for(record):
 
 
 def quota(record, seconds, now, scope=""):
+  scope_label = f'<b class="scope">{escape(scope)}</b>' if scope else ""
+  if record.get("disabled") is True:
+    label = escape(record.get("disabled_label", "無効"))
+    return f'<div class="meter-label"><span>{scope_label}<strong class="value">{label}</strong></span></div>'
   remaining = ui.percent_number_from_display(ui.usage_remaining(record))
   reset_value = ui.first_present(record, ("reset_at", "resetAt", "resets_at", "resetsAt", "next_reset_at", "nextResetAt", "refresh_at", "refreshAt"))
   reset = ui.parse_datetime_value(reset_value)
@@ -64,8 +68,8 @@ def quota(record, seconds, now, scope=""):
   if record.get("awaiting_start"):
     period_label = "未開始"
     reset_label = "最初のメッセージで開始"
-  scope_label = f'<b class="scope">{escape(scope)}</b>' if scope else ""
-  return (f'<div class="meter-label"><span>{scope_label}<strong class="value" title="利用枠残り">{amount}</strong></span>'
+  status = ' <span>上限到達</span>' if record.get("quota_exhausted") is True else ""
+  return (f'<div class="meter-label"><span>{scope_label}<strong class="value" title="利用枠残り">{amount}</strong>{status}</span>'
           f'<span class="time-value" title="期間残り">{period_label}</span></div>'
           f'<div class="bar overlay{color}" aria-hidden="true">{background}{fill}</div><div class="labels">'
           f'<strong>{duration(reset, now) if reset else ""}</strong>{reset_label}</div>')
