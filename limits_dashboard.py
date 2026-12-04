@@ -60,10 +60,13 @@ def quota(record, seconds, now, scope=""):
     fill = f'<i style="width:{remaining}%"></i>'
   period_label = "不明"
   background = ""
+  color = ""
   if time_left is not None:
-    period_label = f"{time_left:.0f}%"
+    period_percent = round(time_left)
+    period_label = f"{period_percent}%"
     background = f'<span class="period-fill" style="width:{time_left}%"></span>'
-  color = " low" if fill and time_left is not None and remaining < time_left else ""
+    if fill and remaining < period_percent:
+      color = " critical" if remaining <= period_percent / 2 else " low"
   reset_label = f"{date_label(reset)} リセット" if reset else "リセット時刻不明"
   if record.get("awaiting_start"):
     period_label = "未開始"
