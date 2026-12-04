@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -10,6 +10,22 @@ import limits_dashboard as dashboard
 
 
 class DashboardTests(unittest.TestCase):
+  def test_quota_color_compares_the_displayed_percentages(self):
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    for remaining, reset_minutes, color in (
+        (98, 295, ""),  # 98.33% rounds to the displayed 98%.
+        (81, 240, ""),
+        (79, 240, " low"),
+        (40.1, 240, " low"),
+        (40, 240, " critical"),
+        (39, 240, " critical"),
+        (0, 0, ""),
+    ):
+      with self.subTest(remaining=remaining, reset_minutes=reset_minutes):
+        reset = now + timedelta(minutes=reset_minutes)
+        record = {"remaining_percent": remaining, "reset_at": reset.isoformat()}
+        self.assertIn(f'class="bar overlay{color}"', dashboard.quota(record, 18000, now))
+
   def test_agy_snapshot_distinguishes_available_exhausted_and_disabled_quotas(self):
     output = ("Gemini Models\tFive Hour Limit Remaining\t31%\t2099-01-01T00:00:00Z\n"
               "Claude and GPT models\tWeekly Limit Remaining\t0%\t2099-01-01T00:00:00Z\n"
