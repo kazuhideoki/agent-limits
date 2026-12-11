@@ -1,6 +1,7 @@
-"""Terminal usage overview for Codex, Claude Code and Antigravity CLI."""
+"""Terminal usage overview for Codex, Claude Code, Antigravity and Gemini App."""
 
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -17,9 +18,12 @@ WINDOWS = {
   "seven_day": ("週間利用上限", 604800),
 }
 
+GEMINI_WAITING = "Brave からの記録待ち"
+GEMINI_MAX_AGE_SECONDS = 600
 
-def cache_path():
-  return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "agent-limits" / "claude.json"
+
+def cache_path(provider="claude"):
+  return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "agent-limits" / f"{provider}.json"
 
 
 def number(value, limit):
@@ -38,6 +42,10 @@ def capture_claude(payload, path):
     used, reset = window.get("used_percentage"), window.get("resets_at")
     if number(used, 100) and number(reset, 253402214400):
       windows[key] = {"used_percentage": used, "resets_at": reset}
+  write_usage_cache(path, windows)
+
+
+def write_usage_cache(path, windows):
   path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
   with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
     try:
@@ -46,6 +54,52 @@ def capture_claude(payload, path):
       os.replace(tmp.name, path)
     finally:
       Path(tmp.name).unlink(missing_ok=True)
+
+
+def capture_gemini_app(payload):
+  if not isinstance(payload, dict) or payload.keys() != WINDOWS.keys():
+    raise ValueError("Gemini App の利用枠が揃っていません")
+  windows = {}
+  for key, window in payload.items():
+    if not isinstance(window, dict) or window.keys() != {"used_percentage", "resets_at"}:
+      raise ValueError("Gemini App の利用枠の形式が正しくありません")
+    used, reset = window["used_percentage"], window["resets_at"]
+    if not number(used, 100) or (reset is not None and
+                                (not number(reset, 253402214400) or reset <= 1_000_000_000)):
+      raise ValueError("Gemini App の使用率またはリセット時刻が正しくありません")
+    windows[key] = {"used_percentage": used, "resets_at": reset}
+  write_usage_cache(cache_path("gemini-app"), windows)
+
+
+def read_gemini_app():
+  try:
+    data = ui.load_json(cache_path("gemini-app"))
+  except FileNotFoundError:
+    return GEMINI_WAITING, []
+  now = time.time()
+  observed = datetime.fromtimestamp(data["observed"], ui.ACTIVE_TIMEZONE)
+  status = observed.strftime("%m/%d %H:%M JST 取得")
+  if now - data["observed"] >= GEMINI_MAX_AGE_SECONDS:
+    status += " · 更新待ち"
+  records = []
+  for key, (label, seconds) in WINDOWS.items():
+    window = data["windows"][key]
+    used, reset = window["used_percentage"], window["resets_at"]
+    record = {"title": label, "window_seconds": seconds}
+    if reset is not None and reset <= now:
+      record.update(disabled=True, disabled_label="リセット後の更新待ち")
+    else:
+      record.update(used_display=f"{used:g}%", remaining_percent=100 - used, reset_at=reset, quota_exhausted=used == 100)
+    records.append(record)
+  return status, records
+
+
+def show_gemini_app():
+  status, records = read_gemini_app()
+  print(f"Gemini App（{status}）")
+  if records:
+    print("\n".join(ui.render_current_usage_tables(ui.normalize_usage_records(records))))
+  return 0
 
 
 def read_claude():
@@ -179,7 +233,7 @@ def show_agy():
 
 def main(argv=None):
   parser = argparse.ArgumentParser(prog="agent-limits", description="各サービスの使用枠を表示")
-  parser.add_argument("service", nargs="?", choices=("codex", "claude", "agy", "gemini", "capture-claude"))
+  parser.add_argument("service", nargs="?", choices=("codex", "claude", "agy", "gemini", "gemini-app", "capture-claude"))
   parser.add_argument("--history", action="store_true", help="Codex の履歴を追加")
   parser.add_argument("--html", metavar="FILE", type=Path, help="現在の利用枠を単体HTMLに保存")
   parser.add_argument("--serve", action="store_true", help="再読み込みで更新するローカル画面を起動")
@@ -199,7 +253,8 @@ def main(argv=None):
   if args.service == "capture-claude":
     capture_claude(json.load(sys.stdin), cache_path())
     return 0
-  providers = {"codex": lambda: ui.show_codex(args.history), "claude": show_claude, "agy": show_agy}
+  providers = {"codex": lambda: ui.show_codex(args.history), "claude": show_claude, "agy": show_agy,
+               "gemini-app": show_gemini_app}
   if args.service == "gemini":
     args.service = "agy"
   status = 0

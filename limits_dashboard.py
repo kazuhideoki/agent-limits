@@ -10,6 +10,7 @@ import sys
 from tempfile import NamedTemporaryFile
 
 import codex_limits as ui
+from agent_limits import GEMINI_WAITING, read_gemini_app
 
 PERIODS = {"short": ("5時間枠", 18000), "week": ("週間枠", 604800)}
 ERRORS = (OSError, ValueError, SystemExit, KeyError, TypeError, OverflowError)
@@ -138,7 +139,7 @@ def codex_records(url, label, extract):
   return extract(payload)
 
 
-PROVIDERS = {"codex": "Codex", "claude": "Claude Code", "agy": "Antigravity"}
+PROVIDERS = {"codex": "Codex", "claude": "Claude Code", "agy": "Antigravity", "gemini-app": "Gemini App"}
 
 
 def dashboard_keys(service):
@@ -174,8 +175,12 @@ def collect_part(key, read_claude, read_agy):
         age_label = f"{age // 60}時間{age % 60}分" if age >= 60 else f"{age}分"
         subtitle += f" · 保存記録（{age_label}前）"
       empty = "有効な記録なし"
-    else:
+    elif key == "agy":
       records = read_agy()
+    else:
+      subtitle, records = read_gemini_app()
+      if not records:
+        subtitle, empty = "", GEMINI_WAITING
     row, other = model_rows(name, subtitle, records, now, empty)
   except ERRORS as error:
     print(f"{name}: {error}", file=sys.stderr)

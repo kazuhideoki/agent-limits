@@ -42,6 +42,35 @@ class ProviderTests(unittest.TestCase):
         self.assertRegex(out.getvalue(), "Claude and GPT models · Five Hour Limit Remaining[^\n]*週間枠が上限到達")
         self.assertRegex(out.getvalue(), "Gemini Models · Five Hour Limit Remaining[^\n]*無効")
 
+  def test_gemini_app_cache_drives_cli_and_dashboard(self):
+    now = 1796968800
+    windows = {
+      "five_hour": {"used_percentage": 12, "resets_at": now + 3600},
+      "seven_day": {"used_percentage": 100, "resets_at": now + 86400},
+    }
+    with TemporaryDirectory() as directory, patch.dict(limits.os.environ, {"XDG_CACHE_HOME": directory}), \
+        patch.object(limits.time, "time", return_value=now), contextlib.redirect_stdout(io.StringIO()) as out:
+      self.assertEqual(limits.main(["gemini-app"]), 0)
+      self.assertIn(limits.GEMINI_WAITING, out.getvalue())
+      limits.capture_gemini_app(windows)
+      with self.assertRaises(ValueError):
+        limits.capture_gemini_app({**windows, "seven_day": {"used_percentage": True, "resets_at": None}})
+      self.assertEqual(limits.cache_path("gemini-app").stat().st_mode & 0o777, 0o600)
+      self.assertEqual(limits.main(["gemini-app"]), 0)
+      self.assertIn("88%", out.getvalue())
+      self.assertIn("上限到達", out.getvalue())
+      target = Path(directory) / "gemini.html"
+      self.assertEqual(limits.main(["gemini-app", "--html", str(target)]), 0)
+      html = target.read_text()
+      self.assertIn('data-part="gemini-app"', html)
+      self.assertIn("88<span>%", html)
+      self.assertIn("JST 取得", html)
+      with patch.object(limits.time, "time", return_value=now + 3700):
+        status, (short, week) = limits.read_gemini_app()
+      self.assertIn("更新待ち", status)
+      self.assertEqual(short["disabled_label"], "リセット後の更新待ち")
+      self.assertTrue(week["quota_exhausted"])
+
   def test_overview_continues_after_provider_error(self):
     with patch.object(limits.ui, "show_codex", side_effect=SystemExit("offline")), \
         patch.object(limits, "show_claude", return_value=0) as claude, \

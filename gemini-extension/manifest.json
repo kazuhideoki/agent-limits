@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Agent Limits for Gemini App",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuvDftHq3F+T4EwaqxmS8mvULD6uIkP82fa9TZmhY3IDXHIcIykbBk3DFTYmEJpN+LG1ispEdxyCFPAHWmC26ItsJkLQCcLbcO0eL+KhB9dqmyMrSWZjo6Yc1pyZyatOye8k8UhHToozxfNEi+X8PzxYvrDBX2DvQJKWjXUFwzyxQtldydmq4XaoEC4Q2hpMcK23uiBnEQDrA5QAPqqxd4f05eSNRoPWGcj/wMEyUbRX55GfEyDH9TE3klv5ifGKNd60gMjZ/K8c1OxWYAQCxKKqr5MI3EWpQgixSBNdMrmKyemF4yyARFl6RHRETDZqe7lW29Ktu1U6vAD6f7Wi4FwIDAQAB",
+  "permissions": ["activeTab", "alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "この Gemini 使用量ページを Agent Limits に連携"},
+  "content_scripts": [{
+    "matches": ["https://gemini.google.com/usage*", "https://gemini.google.com/u/*/usage*"],
+    "js": ["usage-path.js", "usage.js"],
+    "run_at": "document_idle"
+  }]
+}
