@@ -1,11 +1,12 @@
 # Agent Limits
 
-Codex、Claude Code、Antigravity CLI（agy） の使用枠をターミナルで一覧できます。Python 3.10 以降の標準ライブラリを使います。
+Codex、Claude Code、Antigravity CLI（agy）、Gemini App の使用枠をターミナルで一覧できます。Python 3.10 以降の標準ライブラリを使います。
 
 ```sh
 ./agent-limits
 ./agent-limits claude
 ./agent-limits agy
+./agent-limits gemini-app
 ./agent-limits codex --history
 ```
 
@@ -45,6 +46,16 @@ printf '%s' "$input" | agent-limits capture-claude
 ### Antigravity CLI (agy)
 
 ログイン済みの `agy` を PATH に置いてください。`agent-limits agy` は `agy -p /usage` を実行し、モデルグループごとの利用枠、残量、リセット時刻を表示します。従来の `agent-limits gemini` も同じ表示になります。
+
+### Gemini App
+
+1. `./agent-limits --serve` を起動し、ダッシュボードが既定の `http://127.0.0.1:43871/` で開くことを確認します。
+2. Brave の `brave://extensions` でデベロッパー モードをオンにし、「パッケージ化されていない拡張機能を読み込む」からリポジトリの `gemini-extension` フォルダを選択します。
+3. Brave で対象の Google アカウントの [Gemini App 使用量ページ](https://gemini.google.com/usage)を日本語表示で開きます。拡張機能メニューの **Agent Limits for Gemini App** をクリックし、バッジが **OK** になったらダッシュボードを再読み込みします。
+
+拡張機能は選択した使用量タブを2分ごとに再読み込みします。タブを閉じると更新が止まり、同じ使用量ページを開くと再開します。取得対象を切り替えるには、別アカウントの使用量ページで拡張機能をクリックします。
+
+保存するのは5時間枠・週間枠の使用率とリセット時刻、および取得時刻です。`agent-limits gemini-app`、HTML スナップショット、ダッシュボードは同じ保存記録を読みます。10分以上更新がない場合と、リセットを過ぎた枠は「更新待ち」と表示します。
 
 ### Codex
 

@@ -6,10 +6,14 @@ import json
 import sys
 from threading import Lock
 
+from agent_limits import capture_gemini_app
 from limits_dashboard import assemble_dashboard, collect_dashboard, collect_part, dashboard_keys, render_dashboard
 
 
 DEFAULT_PORT = 43871
+GEMINI_PATH = "/api/gemini-app"
+# Derived from the public key in gemini-extension/manifest.json.
+GEMINI_ORIGIN = "chrome-extension://jkpoakccdfljpjnidbmiafeehfemajkj"
 
 
 def serve(service, read_claude, read_agy):
@@ -20,6 +24,37 @@ def serve(service, read_claude, read_agy):
   refresh_lock = Lock()
 
   class Handler(BaseHTTPRequestHandler):
+    def gemini_request_allowed(self):
+      return (
+        self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+        and self.headers.get("Origin") == GEMINI_ORIGIN
+      )
+
+    def do_POST(self):
+      if self.path != GEMINI_PATH:
+        self.send_error(404)
+        return
+      if not self.gemini_request_allowed():
+        self.send_error(403)
+        return
+      if self.headers.get_content_type() != "application/json":
+        self.send_error(415)
+        return
+      try:
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 1024:
+          raise ValueError("invalid size")
+        capture_gemini_app(json.loads(self.rfile.read(size)))
+      except (ValueError, RecursionError):
+        self.send_error(400)
+        return
+      except OSError as error:
+        print(f"Gemini App: {error}", file=sys.stderr)
+        self.send_error(500)
+        return
+      self.send_response(204)
+      self.end_headers()
+
     def do_GET(self):
       if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
         self.send_error(403)
@@ -30,6 +65,9 @@ def serve(service, read_claude, read_agy):
         mime = "text/html"
       elif self.path == "/health" and service is None:
         body = "agent-limits-dashboard-v1"
+        mime = "text/plain"
+      elif self.path == GEMINI_PATH:
+        body = "agent-limits-gemini-app-v1"
         mime = "text/plain"
       elif self.path in ("/api/limits", "/api/refresh"):
         if self.headers.get("X-Agent-Limits") != "dashboard":
