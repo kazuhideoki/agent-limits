@@ -7,3 +7,6 @@ auth.json
 .DS_Store
 
 .work/
+raycast/node_modules/
+raycast/assets/
+raycast/raycast-env.d.ts

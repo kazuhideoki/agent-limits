@@ -12,6 +12,30 @@ Codex、Claude Code、Antigravity CLI（agy）、Gemini App の使用枠をタ�
 
 PATH から使うには、実行ファイル `agent-limits` へのシンボリックリンクを作成してください。一覧では取得に失敗したサービスがあっても残りを表示し、終了コード 1 を返します。
 
+### Raycast で確認する（macOS）
+
+Raycast で「Agent Limits」の Command を開きます。既存の 📊 Script Command は Web 版です。
+前回の結果を表示し、利用枠とチケットを取得できた順に差し替えます。右上に完了件数を表示し、取得中の行には薄い斜線を重ねます。⌘R で再取得、⌘O で Brave の Web 版を開きます。
+左右は同じサービスが同じ高さになるように並べ、該当する枠がない側を空けます。
+Antigravity は Gemini Models のみ表示します。淡い太線は期間残り、中央の細線は利用枠残りです。
+
+ローカル導入には Raycast、Node.js、npm、Swift コンパイラ（Xcode Command Line Tools）が必要です。
+
+```sh
+cd raycast
+npm ci
+npm run dev
+```
+
+Raycast に登録されたら Ctrl+C で開発モードを終了できます。以後の更新は同じディレクトリで
+`npm run build` を実行します。Python と Swift の変更も再ビルドが必要です。
+アイコンは LobeHub の [@lobehub/icons-static-png](https://github.com/lobehub/lobe-icons) を利用しています。
+
+既定ポートで起動済みの全サービス用 `./agent-limits --serve` があれば
+`/api/snapshot/stream` を使います。サーバーがない場合や旧版の場合は拡張に同梱した Python で直接照会します。
+Claude の直接照会ができない場合は保存記録に切り替わります。Gemini App の更新には下記の Brave 連携が必要です。
+⌘O は既存の `~/.local/lib/agent_limits_dashboard/launcher.py` があれば利用し、なければ既定の URL を開きます。
+
 ### ブラウザで最新の利用枠を見る
 
 ![Agent Limits の HTML 版。モデルごとの5時間枠・週間枠の残量と Codex のリセットチケットを表示](docs/limits-dashboard.png)
