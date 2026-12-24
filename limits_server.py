@@ -6,6 +6,7 @@ import json
 import sys
 from threading import Lock
 
+from limits_snapshot import snapshot, updates
 from agent_limits import capture_gemini_app
 from limits_dashboard import assemble_dashboard, collect_dashboard, collect_part, dashboard_keys, render_dashboard
 
@@ -69,15 +70,18 @@ def serve(service, read_claude, read_agy):
       elif self.path == GEMINI_PATH:
         body = "agent-limits-gemini-app-v1"
         mime = "text/plain"
-      elif self.path in ("/api/limits", "/api/refresh"):
+      elif self.path in ("/api/limits", "/api/refresh") or (service is None and self.path in ("/api/snapshot", "/api/snapshot/stream")):
         if self.headers.get("X-Agent-Limits") != "dashboard":
           self.send_error(403)
           return
-        if self.path == "/api/refresh":
+        if self.path in ("/api/refresh", "/api/snapshot/stream"):
           self.stream_refresh()
           return
         with refresh_lock:
-          data, _ = collect_dashboard(service, read_claude, read_agy)
+          if self.path == "/api/snapshot":
+            data = snapshot()
+          else:
+            data, _ = collect_dashboard(service, read_claude, read_agy)
         body = json.dumps(data, ensure_ascii=False)
         mime = "application/json"
       else:
@@ -101,19 +105,25 @@ def serve(service, read_claude, read_agy):
       self.send_header("Cache-Control", "no-store")
       self.end_headers()
       connected = True
-      with refresh_lock, ThreadPoolExecutor(max_workers=len(keys)) as pool:
+      with refresh_lock:
+        stream = updates() if self.path == "/api/snapshot/stream" else self.web_updates()
+        for update in stream:
+          if connected:
+            try:
+              line = json.dumps(update, ensure_ascii=False) + "\n"
+              self.wfile.write(line.encode("utf-8"))
+              self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+              connected = False
+
+    def web_updates(self):
+      with ThreadPoolExecutor(max_workers=len(keys)) as pool:
         pending = {pool.submit(collect_part, key, read_claude, read_agy): key for key in keys}
         for task in as_completed(pending):
           key = pending[task]
           part, _ = task.result()
           latest[key] = part
-          if connected:
-            try:
-              line = json.dumps({"key": key, **part}, ensure_ascii=False) + "\n"
-              self.wfile.write(line.encode("utf-8"))
-              self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
-              connected = False
+          yield {"key": key, **part}
 
   try:
     try:

@@ -43,17 +43,27 @@ def period_for(record):
   return None
 
 
-def quota(record, seconds, now, scope=""):
-  scope_label = f'<b class="scope">{escape(scope)}</b>' if scope else ""
-  if record.get("disabled") is True:
-    label = escape(record.get("disabled_label", "無効"))
-    return f'<div class="meter-label"><span>{scope_label}<strong class="value">{label}</strong></span></div>'
+def quota_values(record, seconds, now):
   remaining = ui.percent_number_from_display(ui.usage_remaining(record))
   reset_value = ui.first_present(record, ("reset_at", "resetAt", "resets_at", "resetsAt", "next_reset_at", "nextResetAt", "refresh_at", "refreshAt"))
   reset = ui.parse_datetime_value(reset_value)
   if reset and reset.timestamp() <= 0:
     reset = None
   time_left = ui.window_remaining_percent(reset_value, seconds, now) if reset else None
+  if remaining is not None and not 0 <= remaining <= 100:
+    remaining = None
+  color = ""
+  if remaining is not None and time_left is not None and remaining < round(time_left):
+    color = " critical" if remaining <= round(time_left) / 2 else " low"
+  return remaining, reset, time_left, color
+
+
+def quota(record, seconds, now, scope=""):
+  scope_label = f'<b class="scope">{escape(scope)}</b>' if scope else ""
+  if record.get("disabled") is True:
+    label = escape(record.get("disabled_label", "無効"))
+    return f'<div class="meter-label"><span>{scope_label}<strong class="value">{label}</strong></span></div>'
+  remaining, reset, time_left, color = quota_values(record, seconds, now)
   amount = "不明"
   fill = ""
   if remaining is not None and 0 <= remaining <= 100:
@@ -61,13 +71,10 @@ def quota(record, seconds, now, scope=""):
     fill = f'<i style="width:{remaining}%"></i>'
   period_label = "不明"
   background = ""
-  color = ""
   if time_left is not None:
     period_percent = round(time_left)
     period_label = f"{period_percent}%"
     background = f'<span class="period-fill" style="width:{time_left}%"></span>'
-    if fill and remaining < period_percent:
-      color = " critical" if remaining <= period_percent / 2 else " low"
   reset_label = f"{date_label(reset)} リセット" if reset else "リセット時刻不明"
   if record.get("awaiting_start"):
     period_label = "未開始"
@@ -100,22 +107,27 @@ def model_rows(name, subtitle, records, now, empty="該当枠なし"):
   return ''.join(rows), ''.join(others)
 
 
+def ticket_info(record, now):
+  expiry = ui.parse_datetime_value(ui.first_present(record, ("expires_at", "expiresAt", "expiration", "expiration_at", "expirationAt")))
+  status = ui.display_value(ui.first_present(record, ("status", "state"))).lower()
+  redeemed = ui.display_reset_redeemed(record)
+  if redeemed == "yes" or status in ("used", "redeemed"):
+    label = "使用済み"
+  elif status == "expired" or (expiry and expiry <= now):
+    label = "失効"
+  elif redeemed == "no" and status in ("available", "active", "unused", "unknown"):
+    label = "利用可能"
+  else:
+    label = "状態不明"
+  return label, expiry
+
+
 def ticket_section(records, now):
   tickets = []
   count = 0
   for record in records:
-    expiry = ui.parse_datetime_value(ui.first_present(record, ("expires_at", "expiresAt", "expiration", "expiration_at", "expirationAt")))
-    status = ui.display_value(ui.first_present(record, ("status", "state"))).lower()
-    redeemed = ui.display_reset_redeemed(record)
-    if redeemed == "yes" or status in ("used", "redeemed"):
-      label = "使用済み"
-    elif status == "expired" or (expiry and expiry <= now):
-      label = "失効"
-    elif redeemed == "no" and status in ("available", "active", "unused", "unknown"):
-      label = "利用可能"
-      count += 1
-    else:
-      label = "状態不明"
+    label, expiry = ticket_info(record, now)
+    count += label == "利用可能"
     valid = label == "利用可能"
     remaining = duration(expiry, now) if valid and expiry else label
     expires = f'{date_label(expiry)} 失効' if expiry else '失効日時不明'
