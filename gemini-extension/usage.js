@@ -83,9 +83,6 @@ function readUsage(root, now) {
 async function watchUsage() {
   const path = usagePath(location.href);
   if (!path) return;
-  chrome.runtime.onMessage.addListener((message, _sender, respond) => {
-    if (message.type === "page") respond(usagePath(location.href));
-  });
   if (!await chrome.runtime.sendMessage({type: "watch"})) return;
   const read = () => readUsage(document, new Date());
   const windows = await new Promise((resolve) => {

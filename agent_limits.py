@@ -18,6 +18,7 @@ WINDOWS = {
   "seven_day": ("週間利用上限", 604800),
 }
 
+GEMINI_FAILED = "読み取り失敗"
 GEMINI_WAITING = "Brave からの記録待ち"
 GEMINI_MAX_AGE_SECONDS = 600
 
@@ -46,10 +47,14 @@ def capture_claude(payload, path):
 
 
 def write_usage_cache(path, windows):
+  write_cache(path, {"observed": time.time(), "windows": windows})
+
+
+def write_cache(path, data):
   path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
   with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
     try:
-      json.dump({"observed": time.time(), "windows": windows}, tmp)
+      json.dump(data, tmp)
       tmp.flush()
       os.replace(tmp.name, path)
     finally:
@@ -57,6 +62,20 @@ def write_usage_cache(path, windows):
 
 
 def capture_gemini_app(payload):
+  path = cache_path("gemini-app")
+  now = time.time()
+  try:
+    previous = ui.load_json(path)
+  except FileNotFoundError:
+    previous = {}
+  if payload == {"error": "read_failed"}:
+    write_cache(path, {**previous, "error_at": now})
+    return
+  observed = now
+  if isinstance(payload, dict) and payload.keys() == {"observed", "windows"}:
+    observed, payload = payload["observed"], payload["windows"]
+    if not number(observed, now) or observed <= 1_000_000_000:
+      raise ValueError("Gemini App の取得時刻が正しくありません")
   if not isinstance(payload, dict) or payload.keys() != WINDOWS.keys():
     raise ValueError("Gemini App の利用枠が揃っていません")
   windows = {}
@@ -68,7 +87,12 @@ def capture_gemini_app(payload):
                                 (not number(reset, 253402214400) or reset <= 1_000_000_000)):
       raise ValueError("Gemini App の使用率またはリセット時刻が正しくありません")
     windows[key] = {"used_percentage": used, "resets_at": reset}
-  write_usage_cache(cache_path("gemini-app"), windows)
+  if observed < previous.get("observed", 0):
+    return
+  data = {"observed": observed, "windows": windows}
+  if previous.get("error_at", 0) > observed:
+    data["error_at"] = previous["error_at"]
+  write_cache(path, data)
 
 
 def read_gemini_app():
@@ -76,10 +100,14 @@ def read_gemini_app():
     data = ui.load_json(cache_path("gemini-app"))
   except FileNotFoundError:
     return GEMINI_WAITING, []
+  if "observed" not in data:
+    return GEMINI_FAILED, []
   now = time.time()
   observed = datetime.fromtimestamp(data["observed"], ui.ACTIVE_TIMEZONE)
   status = observed.strftime("%m/%d %H:%M JST 取得")
-  if now - data["observed"] >= GEMINI_MAX_AGE_SECONDS:
+  if data.get("error_at", 0) > data["observed"]:
+    status += " · " + GEMINI_FAILED
+  elif now - data["observed"] >= GEMINI_MAX_AGE_SECONDS:
     status += " · 更新待ち"
   records = []
   for key, (label, seconds) in WINDOWS.items():

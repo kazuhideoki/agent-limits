@@ -23,6 +23,7 @@ def serve(service, read_claude, read_agy):
   keys = dashboard_keys(service)
   latest = {}
   refresh_lock = Lock()
+  gemini_lock = Lock()
 
   class Handler(BaseHTTPRequestHandler):
     def gemini_request_allowed(self):
@@ -45,7 +46,9 @@ def serve(service, read_claude, read_agy):
         size = int(self.headers.get("Content-Length", "0"))
         if not 0 < size <= 1024:
           raise ValueError("invalid size")
-        capture_gemini_app(json.loads(self.rfile.read(size)))
+        payload = json.loads(self.rfile.read(size))
+        with gemini_lock:
+          capture_gemini_app(payload)
       except (ValueError, RecursionError):
         self.send_error(400)
         return

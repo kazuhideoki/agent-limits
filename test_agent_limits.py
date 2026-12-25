@@ -77,6 +77,43 @@ class ProviderTests(unittest.TestCase):
       self.assertTrue(week["quota_exhausted"])
 
   @unittest.skipIf(NODE is None, "node is required")
+  def test_gemini_background(self):
+    subprocess.run([NODE, Path(__file__).with_name("gemini-extension") / "background.test.js"],
+                   check=True, timeout=10)
+
+  def test_gemini_failure_and_retry_keep_observation_time(self):
+    import limits_snapshot
+    now = 1796968800
+    windows = {
+      "five_hour": {"used_percentage": 10, "resets_at": now + 300},
+      "seven_day": {"used_percentage": 20, "resets_at": now + 86400},
+    }
+    with TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_CACHE_HOME": directory}), \
+        patch.object(limits.time, "time", return_value=now) as clock:
+      limits.capture_gemini_app({"error": "read_failed"})
+      self.assertEqual(limits.read_gemini_app(), ("読み取り失敗", []))
+      self.assertEqual(limits_snapshot.read("gemini-app")[0]["status"], "読み取り失敗")
+      target = Path(directory) / "gemini.html"
+      limits.main(["gemini-app", "--html", str(target)])
+      self.assertIn("読み取り失敗", target.read_text())
+      clock.return_value += 700
+      limits.capture_gemini_app({"observed": now + 1, "windows": windows})
+      self.assertIn("更新待ち", limits.read_gemini_app()[0])
+      limits.capture_gemini_app({"error": "read_failed"})
+      limits.capture_gemini_app({"observed": now + 1, "windows": windows})
+      row = limits_snapshot.read("gemini-app")[0]
+      self.assertEqual(row["status"], "読み取り失敗")
+      self.assertIn("リセット", row["short"]["note"])
+      self.assertEqual(row["week"]["remaining"], 80)
+      clock.return_value += 1
+      limits.capture_gemini_app(windows)
+      limits.capture_gemini_app({"observed": now, "windows": windows})
+      data = json.loads(limits.cache_path("gemini-app").read_text())
+      self.assertEqual(data, {"observed": now + 701, "windows": windows})
+      with self.assertRaises(ValueError):
+        limits.capture_gemini_app({"observed": now + 999, "windows": windows})
+
+  @unittest.skipIf(NODE is None, "node is required")
   def test_gemini_extension_parses_legacy_and_updated_usage_dom(self):
     usage_js = Path(__file__).with_name("gemini-extension") / "usage.js"
     script = """
