@@ -1,13 +1,18 @@
 import contextlib
 import io
-import subprocess
+import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory, gettempdir
 import time
 import unittest
 from unittest.mock import patch
 
 import agent_limits as limits
+
+NODE = shutil.which("node", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
 
 
 class ProviderTests(unittest.TestCase):
@@ -70,6 +75,106 @@ class ProviderTests(unittest.TestCase):
       self.assertIn("更新待ち", status)
       self.assertEqual(short["disabled_label"], "リセット後の更新待ち")
       self.assertTrue(week["quota_exhausted"])
+
+  @unittest.skipIf(NODE is None, "node is required")
+  def test_gemini_background(self):
+    subprocess.run([NODE, Path(__file__).with_name("gemini-extension") / "background.test.js"],
+                   check=True, timeout=10)
+
+  def test_gemini_failure_and_retry_keep_observation_time(self):
+    import limits_snapshot
+    now = 1796968800
+    windows = {
+      "five_hour": {"used_percentage": 10, "resets_at": now + 300},
+      "seven_day": {"used_percentage": 20, "resets_at": now + 86400},
+    }
+    with TemporaryDirectory() as directory, patch.dict(os.environ, {"XDG_CACHE_HOME": directory}), \
+        patch.object(limits.time, "time", return_value=now) as clock:
+      limits.capture_gemini_app({"error": "read_failed"})
+      self.assertEqual(limits.read_gemini_app(), ("読み取り失敗", []))
+      self.assertEqual(limits_snapshot.read("gemini-app")[0]["status"], "読み取り失敗")
+      target = Path(directory) / "gemini.html"
+      limits.main(["gemini-app", "--html", str(target)])
+      self.assertIn("読み取り失敗", target.read_text())
+      clock.return_value += 700
+      limits.capture_gemini_app({"observed": now + 1, "windows": windows})
+      self.assertIn("更新待ち", limits.read_gemini_app()[0])
+      limits.capture_gemini_app({"error": "read_failed"})
+      limits.capture_gemini_app({"observed": now + 1, "windows": windows})
+      row = limits_snapshot.read("gemini-app")[0]
+      self.assertEqual(row["status"], "読み取り失敗")
+      self.assertIn("リセット", row["short"]["note"])
+      self.assertEqual(row["week"]["remaining"], 80)
+      clock.return_value += 1
+      limits.capture_gemini_app(windows)
+      limits.capture_gemini_app({"observed": now, "windows": windows})
+      data = json.loads(limits.cache_path("gemini-app").read_text())
+      self.assertEqual(data, {"observed": now + 701, "windows": windows})
+      with self.assertRaises(ValueError):
+        limits.capture_gemini_app({"observed": now + 999, "windows": windows})
+
+  @unittest.skipIf(NODE is None, "node is required")
+  def test_gemini_extension_parses_legacy_and_updated_usage_dom(self):
+    usage_js = Path(__file__).with_name("gemini-extension") / "usage.js"
+    script = """
+      const {readUsage, readWindows} = require(process.argv[1]);
+      const now = new Date("2026-12-24T16:55:26+09:00");
+      function el(children, text) {
+        return {
+          children,
+          innerText: text ?? children.map(c => c.innerText).filter(Boolean).join("\\n"),
+        };
+      }
+      const legacy = readWindows([
+        "現在の使用量\\n12% 使用中\\n18:23 にリセット",
+        "週間の上限\\n34% 使用中\\n12月28日 17:23 にリセット",
+      ], now);
+      const cardRows = readUsage({
+        querySelectorAll: () => [],
+        body: el([
+          el([], "更新: たった今"),
+          el([
+            el([el([], "現在の使用量"), el([], "0% を使用済み"), el([], "18:23にリセット")]),
+            el([], ""),
+            el([el([], "1 週間の上限"), el([], "0% を使用済み"), el([], "12月28日の17:23にリセットされます")]),
+          ]),
+        ]),
+      }, now);
+      const flatCard = readUsage({
+        querySelectorAll: () => [],
+        body: el([
+          el([], "更新: たった今"),
+          el([
+            el([], "現在の使用量\\n0% を使用済み"),
+            el([], ""),
+            el([], "午前0:10にリセット"),
+            el([], ""),
+            el([], "1 週間の上限\\n25.5% を使用済み"),
+            el([], "12月28日の17:23にリセットされます"),
+          ]),
+        ]),
+      }, new Date("2026-12-24T22:00:00+09:00"));
+      console.log(JSON.stringify({legacy, cardRows, flatCard}));
+    """
+    result = subprocess.run(
+      [NODE, "-e", script, str(usage_js)],
+      env={**os.environ, "TZ": "Asia/Tokyo"},
+      capture_output=True, text=True, check=True,
+    )
+    parsed = json.loads(result.stdout)
+    self.assertEqual(parsed["legacy"]["five_hour"]["used_percentage"], 12)
+    self.assertEqual(parsed["legacy"]["seven_day"]["used_percentage"], 34)
+    self.assertEqual(parsed["cardRows"], {
+      "five_hour": {"used_percentage": 0, "resets_at": 1798104180},
+      "seven_day": {"used_percentage": 0, "resets_at": 1798446180},
+    })
+    self.assertEqual(parsed["flatCard"], {
+      "five_hour": {"used_percentage": 0, "resets_at": 1798125000},
+      "seven_day": {"used_percentage": 25.5, "resets_at": 1798446180},
+    })
+    with TemporaryDirectory() as directory, patch.dict(limits.os.environ, {"XDG_CACHE_HOME": directory}):
+      limits.capture_gemini_app(parsed["cardRows"])
+      limits.capture_gemini_app(parsed["flatCard"])
 
   def test_overview_continues_after_provider_error(self):
     with patch.object(limits.ui, "show_codex", side_effect=SystemExit("offline")), \

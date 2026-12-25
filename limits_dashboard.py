@@ -10,7 +10,7 @@ import sys
 from tempfile import NamedTemporaryFile
 
 import codex_limits as ui
-from agent_limits import GEMINI_WAITING, read_gemini_app
+from agent_limits import read_gemini_app
 
 PERIODS = {"short": ("5時間枠", 18000), "week": ("週間枠", 604800)}
 ERRORS = (OSError, ValueError, SystemExit, KeyError, TypeError, OverflowError)
@@ -192,7 +192,7 @@ def collect_part(key, read_claude, read_agy):
     else:
       subtitle, records = read_gemini_app()
       if not records:
-        subtitle, empty = "", GEMINI_WAITING
+        subtitle, empty = "", subtitle
     row, other = model_rows(name, subtitle, records, now, empty)
   except ERRORS as error:
     print(f"{name}: {error}", file=sys.stderr)

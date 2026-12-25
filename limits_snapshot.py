@@ -37,7 +37,9 @@ def read(key):
     records = [r for r in agents.read_agy() if "gemini" in r["group"].lower()]
   else:
     label, records = agents.read_gemini_app()
-    if "待ち" in label:
+    if agents.GEMINI_FAILED in label:
+      status = agents.GEMINI_FAILED
+    elif "待ち" in label:
       status = "更新待ち"
   now = datetime.now(ui.ACTIVE_TIMEZONE)
   rows = {}
@@ -48,6 +50,8 @@ def read(key):
     name = "Claude Fable" if key == "claude" and record.get("group") == "Fable" else dashboard.PROVIDERS[key]
     row = rows.setdefault(name, {"name": name, "status": status})
     row[period] = meter(record, period, now)
+    if status == agents.GEMINI_FAILED and record.get("disabled"):
+      row[period]["note"] = f"{status} · リセット済み"
   return list(rows.values()) or [{"name": dashboard.PROVIDERS[key], "status": status or "記録なし"}]
 
 
